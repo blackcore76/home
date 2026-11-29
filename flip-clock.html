@@ -586,7 +586,7 @@ if ('serviceWorker' in navigator) {
     var dot=$('uDot'), rs=$('uRstS');
     if (!data){ if (lastOk===0 && now - t0 > 15){ dot.className='u-dot err'; rs.textContent='맥미니 연결 안 됨'; } return; }
     var age = now - (data.updated_at||0);
-    var stale = age > 3*60 ? data.updated_at : 0;      // 맥미니가 1분마다 받으니 3분 넘으면 오래된 값
+    var stale = age > 5*60 ? data.updated_at : 0;      // 맥미니가 90초마다 받고 가끔 429로 몇 분 쉬니 5분 넘으면 오래된 값
     var off = Date.now() - lastOk > 150000;             // 이 화면이 2분 반 넘게 못 읽음
     $('usage').className = 'usage' + (stale ? ' stale' : '');
     var list = rows(data); build(list);
