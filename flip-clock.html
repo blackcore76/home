@@ -185,7 +185,7 @@ body{background:#0a0a0a;color:#f0f0f0;
     <div class="time-row">
       <div class="time" id="usTime">--:--<span class="sec">--</span></div>
       <div class="badge-col" id="usBadges">
-        <span class="badge off" data-c="dayUS" data-s="72000" data-e="14400" data-wrap="1">데이마켓</span>
+        <span class="badge off" data-c="dayUS" data-s="75600" data-e="14400" data-wrap="1">데이마켓</span>
         <span class="badge off" data-c="preUS" data-s="14400" data-e="34200">프리마켓</span>
         <span class="badge off" data-c="regularUS" data-s="34200" data-e="57600">정규장</span>
         <span class="badge off" data-c="afterUS" data-s="57600" data-e="72000">애프터마켓</span>
@@ -234,19 +234,23 @@ function formatDate(tz) {
   });
 }
 
-function isWeekend(tz) {
-  var dow = parseInt(new Intl.DateTimeFormat('en-US', {timeZone:tz, weekday:'narrow'}).formatToParts(new Date())[0].value, 10);
-  var dayStr = new Intl.DateTimeFormat('en-US', {timeZone:tz, weekday:'short'}).format(new Date());
-  return dayStr === 'Sat' || dayStr === 'Sun';
+function weekdayName(tz) {
+  return new Intl.DateTimeFormat('en-US', {timeZone:tz, weekday:'short'}).format(new Date());
 }
 
-function updateBadges(badges, sod, weekend) {
+/* 자정을 넘는 세션(데이마켓)은 저녁 쪽은 '다음 날' 거래로 본다.
+   미국 23시간 거래(2026-12-07~): 일 21:00 ET 시작 ~ 금 20:00 ET 끝
+   → 저녁 부분은 일~목, 새벽 부분은 월~금만 켠다 */
+function updateBadges(badges, sod, day) {
+  var weekend = day === 'Sat' || day === 'Sun';
+  var eveOk = day !== 'Fri' && day !== 'Sat';
   for (var i = 0; i < badges.length; i++) {
     var b = badges[i];
     var s = parseInt(b.getAttribute('data-s'), 10);
     var e = parseInt(b.getAttribute('data-e'), 10);
     var wrap = b.getAttribute('data-wrap') === '1';
-    var isOn = weekend ? false : (wrap ? (sod >= s || sod < e) : (sod >= s && sod < e));
+    var isOn = wrap ? ((sod >= s && eveOk) || (sod < e && !weekend))
+                    : (!weekend && sod >= s && sod < e);
     if (isOn && b.className.indexOf('off') !== -1) {
       b.className = 'badge on';
     } else if (!isOn && b.className.indexOf('on') !== -1) {
@@ -267,8 +271,8 @@ function tick() {
   var krSod = parseInt(kr.hour,10)*3600 + parseInt(kr.minute,10)*60 + parseInt(kr.second,10);
   var usSod = parseInt(us.hour,10)*3600 + parseInt(us.minute,10)*60 + parseInt(us.second,10);
 
-  updateBadges(krBadges, krSod, isWeekend(KR_TZ));
-  updateBadges(usBadges, usSod, isWeekend(US_TZ));
+  updateBadges(krBadges, krSod, weekdayName(KR_TZ));
+  updateBadges(usBadges, usSod, weekdayName(US_TZ));
 
   if (kr.second === '00' || lastKrDate === '') {
     var kd = formatDate(KR_TZ);
