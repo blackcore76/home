@@ -317,8 +317,8 @@ if ('serviceWorker' in navigator) {
         { name:'S&P500',  sym:'^GSPC', isVix:false, fmt:'int', pre:'' },
         { name:'DOW',     sym:'^DJI',  isVix:false, fmt:'int', pre:'' },
         { name:'VIX',     sym:'^VIX',  isVix:true,  fmt:'d2',  pre:'' },
-        { name:'KOSPI',   sym:'^KS11', isVix:false, fmt:'d2',  pre:'' },
-        { name:'KOSDAQ',  sym:'^KQ11', isVix:false, fmt:'d2',  pre:'' },
+        { name:'KOSPI',   sym:'^KS11', naver:'KOSPI',  isVix:false, fmt:'d2',  pre:'' },
+        { name:'KOSDAQ',  sym:'^KQ11', naver:'KOSDAQ', isVix:false, fmt:'d2',  pre:'' },
         { name:'금 현물', sym:'GC=F',  isVix:false, fmt:'d2',  pre:'$' },
         { name:'환율',    sym:'KRW=X', isVix:false, fmt:'d2',  pre:'₩' },
         { name:'WTI원유', sym:'CL=F',  isVix:true,  fmt:'d2',  pre:'$' }
@@ -401,6 +401,18 @@ if ('serviceWorker' in navigator) {
         });
     }
 
+    // 코스피·코스닥: 야후는 15~20분 늦어 네이버 실시간 시세 사용(12/15). 실패하면 야후로
+    function fetchNaver(code) {
+        var url = 'https://m.stock.naver.com/api/index/' + code + '/basic';
+        return httpGet(PROXIES[0](url), 8000).then(function(txt){
+            var d = JSON.parse(txt);
+            var px = parseFloat(String(d.closePrice).replace(/,/g, ''));
+            var df = parseFloat(String(d.compareToPreviousClosePrice).replace(/,/g, ''));
+            if (isNaN(px) || isNaN(df)) throw new Error('naver parse');
+            return { regularMarketPrice: px, _prevClose: px - df };
+        });
+    }
+
     function fetchSym(sym) {
         var order = [];
         if (winPx !== null) order.push(PROXIES[winPx]);
@@ -447,7 +459,12 @@ if ('serviceWorker' in navigator) {
     function loadTicker() {
         var jobs = [];
         for (var i = 0; i < TICKER_INSTR.length; i++) {
-            jobs.push(fetchSym(TICKER_INSTR[i].sym).then(null, function(){ return null; }));
+            (function(inst){
+                var p = inst.naver
+                    ? fetchNaver(inst.naver).then(null, function(){ return fetchSym(inst.sym); })
+                    : fetchSym(inst.sym);
+                jobs.push(p.then(null, function(){ return null; }));
+            })(TICKER_INSTR[i]);
         }
         return Promise.all(jobs).then(function(res){
             var items = [], anyOk = false;
