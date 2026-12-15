@@ -334,11 +334,21 @@ if (navigator.wakeLock && navigator.wakeLock.request) {
 
     function fetchOne(pfn, sym) {
         var url = 'https://query1.finance.yahoo.com/v8/finance/chart/'
-                + encodeURIComponent(sym) + '?interval=1d&range=2d';
+                + encodeURIComponent(sym) + '?interval=1d&range=5d';
         return httpGet(pfn(url), 8000).then(function(txt){
             var d = JSON.parse(txt);
             var m = d && d.chart && d.chart.result && d.chart.result[0] && d.chart.result[0].meta;
             if (!m) throw new Error('no meta');
+            // 전일 종가: chartPreviousClose는 야후가 하루 늦게 갱신할 때가 있어 일봉에서 직접 찾는다
+            try {
+                var r0 = d.chart.result[0], tsA = r0.timestamp || [];
+                var cl = r0.indicators.quote[0].close || [];
+                var off = m.gmtoffset || 0, today = Math.floor(((m.regularMarketTime || 0) + off) / 86400);
+                for (var i = tsA.length - 1; i >= 0; i--) {
+                    if (cl[i] === null || cl[i] === undefined) continue;
+                    if (Math.floor((tsA[i] + off) / 86400) < today) { m._prevClose = cl[i]; break; }
+                }
+            } catch (e) {}
             return m;
         });
     }
@@ -403,7 +413,8 @@ if (navigator.wakeLock && navigator.wakeLock.request) {
                 var inst = TICKER_INSTR[k], m = res[k], prv = null, px = null;
                 if (m) {
                     px = (m.regularMarketPrice === undefined) ? null : m.regularMarketPrice;
-                    prv = (m.chartPreviousClose === undefined || m.chartPreviousClose === null)
+                    prv = (m._prevClose !== undefined) ? m._prevClose
+                        : (m.chartPreviousClose === undefined || m.chartPreviousClose === null)
                         ? m.previousClose : m.chartPreviousClose;
                 }
                 if (px !== null && px !== undefined) anyOk = true;
