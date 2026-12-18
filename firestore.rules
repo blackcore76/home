@@ -61,10 +61,10 @@ service cloud.firestore {
         && request.auth.uid == userId;
       allow read, write: if isAdmin();
 
-      // ── chartread (차트 판세읽기 조회 기록 — 본인만, 월 단위 문서)
+      // ── chartread (차트 판세읽기 조회 기록 — 조회는 누구나, 저장은 관리자 본인만)
       match /chartread/{month} {
-        allow read, write: if request.auth != null
-          && request.auth.uid == userId;
+        allow read: if true;
+        allow write: if isAdmin() && request.auth.uid == userId;
       }
 
       // ── cpap_reports (양압기 치료보고서 — 본인만)

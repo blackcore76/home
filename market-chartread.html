@@ -186,7 +186,7 @@ section.block{margin-top:34px}
 
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
 <script src="chart-engine.js?v=2"></script>
-<script src="chart-store.js?v=1"></script>
+<script src="chart-store.js?v=2"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
@@ -239,36 +239,37 @@ function pick(i){const x=found[i];drop('');$('q').value='';$('q').blur();found=[
 /* ── 지난 분석 ── */
 const PN={dbOk:'쌍바닥 확정',dbCand:'바닥 다지기 후보',dtOk:'쌍봉 확정',dtCand:'고점에서 막힘',break:'거래량 실린 돌파',fall:'최근 저점 이탈',up:'상승 추세',upHot:'상승 추세, 단기 과열',upRest:'상승 중 쉬어 가기',shake:'상승 추세 흔들림',revive:'하락에서 회복 시도',dn:'하락 추세',dnCold:'하락 추세, 단기 침체',dnBounce:'하락 중 반등',acc:'옆걸음, 매집 추정',dis:'옆걸음, 물량 넘기기 추정',flat:'방향 없음'};
 const store=ChartStore.create(window.localStorage);
-let shown=30,user=null;
+let shown=30,user=null,mine=false,linked=false;
+const OWNER='fMwpI4CKNqQSppnVONmCVTjPcTg1';   // 저장할 수 있는 계정(규칙의 관리자와 같음)
 const dayName=d=>{const y=new Date().getFullYear(),t=new Date(d+'T00:00:00');return(+d.slice(0,4)!==y?d.slice(0,4)+'년 ':'')+md(d)+' ('+'일월화수목금토'[t.getDay()]+')'};
 const money=(p,s)=>/\.K[SQ]$/.test(s)?Math.round(p).toLocaleString('ko-KR')+'원':'$'+p.toFixed(2);
 const prevMonth=m=>{const y=+m.slice(0,4),k=+m.slice(5);return k===1?(y-1)+'-12':y+'-'+String(k-1).padStart(2,'0')};
 function logs(){
-  const all=store.all();$('log').hidden=!all.length&&!user;
+  const all=store.all();$('log').hidden=!all.length&&!linked;
   let last='';
   $('logList').innerHTML=all.slice(0,shown).map((x,i)=>{
     const h=x.d!==last?`<h3>${dayName(last=x.d)}</h3>`:'';
     return h+`<div class="item num"><button class="go" data-i="${i}"><b>${esc(x.n)}</b><span class="ph">${PN[x.h]||''}</span><span class="pr">${money(x.p,x.s)}</span></button><button class="rm" data-i="${i}" aria-label="${esc(x.n)} ${md(x.d)} 기록 지우기">지우기</button></div>`}).join('')||'<p class="state">아직 기록이 없어요. 종목을 열면 자동으로 남아요.</p>';
-  const older=user&&nextMonth();
+  const older=linked&&nextMonth();
   $('more').hidden=all.length<=shown&&!older;
 }
-// 로그인 상태에서 아직 안 받은 가장 가까운 달 (최대 2년)
+// 계정 기록 중 아직 안 받은 가장 가까운 달 (최대 2년)
 function nextMonth(){let m=new Date().toISOString().slice(0,7);for(let i=0;i<24;i++,m=prevMonth(m))if(!store.isLoaded(m))return m;return null}
 $('more').onclick=async()=>{
-  if(store.all().length<=shown&&user){const m=nextMonth();if(m){$('more').disabled=true;try{await store.pull(m)}catch(e){sync('지난달 기록을 받지 못했어요. 다시 눌러 주세요.')}$('more').disabled=false}}
+  if(store.all().length<=shown&&linked){const m=nextMonth();if(m){$('more').disabled=true;try{await store.pull(m)}catch(e){sync('지난달 기록을 받지 못했어요. 다시 눌러 주세요.')}$('more').disabled=false}}
   shown+=30;logs()};
 $('logList').onclick=async e=>{
   const b=e.target.closest('button');if(!b)return;const x=store.all()[+b.dataset.i];
   if(b.className==='go'){window.scrollTo({top:0});open(x.s,x.n);return}
   if(b.textContent==='지우기'){b.textContent='지울까요?';setTimeout(()=>{if(b.isConnected)b.textContent='지우기'},3000);return}
-  try{await store.remove(x);logs()}catch(err){sync(err.message==='login'?'로그인해서 저장한 기록이에요. 로그인한 뒤에 지워 주세요.':'기록을 지우지 못했어요. 잠시 뒤에 다시 해 주세요.')}};
+  try{await store.remove(x);logs()}catch(err){sync(err.message==='login'?'계정에 저장된 기록이에요. 로그인한 뒤에 지워 주세요.':'기록을 지우지 못했어요. 잠시 뒤에 다시 해 주세요.')}};
 function sync(t){$('sync').textContent=t}
-const LOCAL='이 기기에만 저장돼 있어요. 로그인하면 다른 기기에서도 볼 수 있어요.';
+const LOCAL='저장된 기록을 보고 있어요. 지금 여는 종목은 이 기기에만 남고, 로그인하면 계정에 저장돼요.';
 function why(e){console.warn(e);return e&&e.code==='permission-denied'?'계정 저장이 아직 열려 있지 않아요. 기록은 이 기기에 남아 있어요.':'계정에 저장하지 못했어요. 기록은 이 기기에 남아 있고, 다음에 다시 올려요.'}
 function save(sym,name,a,w,tally,live){
   const r=a.now;
   store.add({d:bars[r.t].d,s:sym,n:name,p:a.s.c[r.t],h:r.phase,c:tally,w:[w.dn?w.dn[0]:null,w.up?w.up[0]:null],l:live?1:0,t:Date.now()})
-    .then(ok=>{if(!ok)sync('이 기기의 저장 공간이 부족해서 기록하지 못했어요.');else if(user)sync('내 계정에 저장했어요.')},e=>sync(why(e))).then(logs);
+    .then(ok=>{if(!ok)sync('이 기기의 저장 공간이 부족해서 기록하지 못했어요.');else if(mine)sync('내 계정에 저장했어요.')},e=>sync(why(e))).then(logs);
   logs();
 }
 // 그날 봤던 해석이 그 뒤 어떻게 됐는지. 가격은 지금 일봉에서 다시 찾아 액면분할에도 맞춘다
@@ -287,14 +288,17 @@ function seen(sym,a){
   firebase.initializeApp({apiKey:'AIzaSyCIQKMbhnQY2sIdDthFrm-dznnVMs5pb30',authDomain:'my-bp-tracker-3d595.firebaseapp.com',projectId:'my-bp-tracker-3d595',storageBucket:'my-bp-tracker-3d595.firebasestorage.app',messagingSenderId:'1016360206319',appId:'1:1016360206319:web:5f5df2e2c45b30694a401a'});
   const auth=firebase.auth(),b=$('auth');
   b.onclick=()=>{if(user)auth.signOut();else auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e=>{if(!/popup-closed|cancelled/.test(e.code))sync('로그인하지 못했어요. 팝업이 막혀 있는지 확인해 주세요.')})};
+  store.connect(firebase.firestore().collection('users').doc(OWNER).collection('chartread'),()=>firebase.firestore.FieldValue.delete());linked=true;
+  const refresh=async()=>{const m=new Date().toISOString().slice(0,7);await Promise.all([m,prevMonth(m)].map(store.pull));logs();if(!$('out').hidden&&view)seen(view.sym,view.a)};
+  let first=refresh().catch(e=>{console.warn(e);return'fail'});
   auth.onAuthStateChanged(async u=>{
-    user=u;b.hidden=false;b.textContent=u?'로그아웃':'로그인';
-    if(!u){store.logout();sync(LOCAL);logs();return}
-    sync('계정의 기록을 맞추고 있어요.');logs();
-    const m=new Date().toISOString().slice(0,7);
-    try{await store.login(u.uid,firebase.firestore().collection('users').doc(u.uid).collection('chartread'),()=>firebase.firestore.FieldValue.delete(),[m,prevMonth(m)]);if(user===u)sync('내 계정에 저장돼 있어요. 로그인한 기기에서 함께 볼 수 있어요.')}
+    user=u;mine=!!u&&u.uid===OWNER;b.hidden=false;b.textContent=u?'로그아웃':'로그인';
+    try{
+      const up=store.own(mine);                                   // 주인이 아니면 저장 잠금
+      if(!mine){sync(u?'이 계정으로는 저장할 수 없어요. 여는 종목은 이 기기에만 남아요.':await first==='fail'?'계정의 기록을 받지 못했어요. 이 기기의 기록만 보여요.':LOCAL);logs();return}
+      sync('계정의 기록을 맞추고 있어요.');await first;await up;await refresh();
+      if(user===u)sync('내 계정에 저장돼 있어요. 다른 기기에서도 볼 수 있어요.')}
     catch(e){if(user===u)sync(why(e))}
-    logs();if(!$('out').hidden&&view)seen(view.sym,view.a);
   });
 })();
 
