@@ -271,8 +271,8 @@ setInterval(loadIndex, 60000);
         { name:'S&P500', sym:'^GSPC', isVix:false, fmt:'int', pre:'' },
         { name:'DOW',    sym:'^DJI',  isVix:false, fmt:'int', pre:'' },
         { name:'VIX',    sym:'^VIX',  isVix:true,  fmt:'d2',  pre:'' },
-        { name:'KOSPI',  sym:'^KS11', isVix:false, fmt:'d2',  pre:'' },
-        { name:'KOSDAQ', sym:'^KQ11', isVix:false, fmt:'d2',  pre:'' },
+        { name:'KOSPI',  sym:'^KS11', naver:'KOSPI', isVix:false, fmt:'d2',  pre:'' },
+        { name:'KOSDAQ', sym:'^KQ11', naver:'KOSDAQ', isVix:false, fmt:'d2',  pre:'' },
         { name:'금 현물', sym:'GC=F',  isVix:false, fmt:'d2',  pre:'$' },
         { name:'환율',   sym:'KRW=X', isVix:false, fmt:'d2',  pre:'₩' },
         { name:'WTI원유', sym:'CL=F',  isVix:true,  fmt:'d2',  pre:'$' },
@@ -290,13 +290,30 @@ setInterval(loadIndex, 60000);
         return pre + s;
     }
     async function fetchOne(pfn, sym) {
-        const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?interval=1d&range=2d`;
+        const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?interval=1d&range=5d`;
         const res = await fetch(pfn(url), { signal: AbortSignal.timeout(8000) });
         if (!res.ok) throw new Error(res.status);
         const d = await res.json();
         const m = d?.chart?.result?.[0]?.meta;
         if (!m) throw new Error('no meta');
+        // 전일 종가: chartPreviousClose는 조회 기간 이전 종가라 하루 이상 어긋남 → 일봉에서 '거래일 이전 마지막 종가'를 찾는다
+        const r0 = d.chart.result[0], cl = r0.indicators?.quote?.[0]?.close || [];
+        const day = t => Math.floor((t + (m.gmtoffset || 0)) / 86400);
+        (r0.timestamp || []).forEach((t, i) => { if (cl[i] != null && day(t) < day(m.regularMarketTime)) m._prevClose = cl[i]; });
         return m;
+    }
+    // 코스피·코스닥: 야후는 지연 시세라 네이버 실시간 사용, 실패하면 야후로
+    async function tkFetchInst(inst) {
+        if (inst.naver) {
+            try {
+                const url = `https://m.stock.naver.com/api/index/${inst.naver}/basic`;
+                const res = await fetch(PROXIES[0](url), { signal: AbortSignal.timeout(8000) });
+                const d = await res.json(), num = v => parseFloat(String(v).replace(/,/g, ''));
+                const px = num(d.closePrice), df = num(d.compareToPreviousClosePrice);
+                if (!isNaN(px) && !isNaN(df)) return { regularMarketPrice: px, _prevClose: px - df };
+            } catch(e) {}
+        }
+        return fetchSym(inst.sym);
     }
     async function fetchSym(sym) {
         const order = winPx !== null ? [PROXIES[winPx], ...PROXIES.filter((_,i) => i !== winPx)] : PROXIES;
@@ -321,10 +338,10 @@ setInterval(loadIndex, 60000);
         return parts.join('') + parts.join('');
     }
     async function loadTicker() {
-        const results = await Promise.allSettled(TICKER_INSTR.map(inst => fetchSym(inst.sym)));
+        const results = await Promise.allSettled(TICKER_INSTR.map(inst => tkFetchInst(inst)));
         const items = TICKER_INSTR.map((inst, i) => {
             const m = results[i].status === 'fulfilled' ? results[i].value : null;
-            return { ...inst, px: m?.regularMarketPrice ?? null, prv: m?.chartPreviousClose ?? m?.previousClose ?? null };
+            return { ...inst, px: m?.regularMarketPrice ?? null, prv: m?._prevClose ?? m?.chartPreviousClose ?? m?.previousClose ?? null };
         });
         const track = document.getElementById('tickerTrack');
         if (track) track.innerHTML = buildHTML(items);
