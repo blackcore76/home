@@ -84,6 +84,24 @@ section.block{margin-top:34px}
 .hist li b{font-weight:500;color:var(--text)}.hist li:first-child b{color:#f0ebe3;font-weight:700}
 .hist small{grid-column:2/4}
 
+.log li{list-style:none;padding:11px 0;border-top:1px solid var(--bd2);font-size:14px}
+.log li:first-child{border-top:0;padding-top:0}
+.log b{font-weight:500;color:#f0ebe3}.log p{color:var(--text2);margin-top:1px}
+#seen{margin-bottom:34px}
+#log{border-top:1px solid var(--bd2);padding-top:26px}
+.loghd{display:flex;justify-content:space-between;align-items:center;gap:12px}.loghd h2{margin:0}
+#auth,.more{min-height:40px;padding:0 15px;font-size:14px;border:1px solid var(--bd2);border-radius:6px;background:none;color:var(--text2)}
+#auth:hover,.more:hover{color:#f0ebe3;border-color:rgba(200,191,176,.35)}
+.state{font-size:14px;color:var(--text2);margin:4px 0 8px}
+#logList h3{font-size:14px;font-weight:500;color:var(--text2);padding:18px 0 6px}
+.item{display:flex;align-items:stretch;border-top:1px solid var(--bd2)}
+.item .go{flex:1;min-width:0;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1.5fr) auto;gap:2px 16px;align-items:baseline;min-height:48px;padding:11px 0;background:none;border:0;text-align:left;font-size:14px}
+.item .go:hover b{color:var(--ac)}
+.item b{font-weight:500;color:#f0ebe3;font-size:15px}.item .pr{color:var(--text2);text-align:right}
+.item .rm{width:56px;background:none;border:0;color:var(--text2);font-size:13px}.item .rm:hover{color:#f0ebe3}
+.more{margin-top:14px}
+@media(max-width:600px){.item .go{grid-template-columns:minmax(0,1fr) auto}.item .go .ph{grid-column:1/3;grid-row:2}}
+
 .tbl{overflow-x:auto}
 .tbl table{width:100%;border-collapse:collapse;font-size:14px}
 .tbl th{font-weight:500;font-size:13px;color:var(--text2);text-align:right;padding:8px 10px;white-space:nowrap}
@@ -131,6 +149,7 @@ section.block{margin-top:34px}
           <div class="key"><span><i style="background:#e0b84f"></i>20일 평균</span><span><i style="background:#58b58a"></i>60일 평균</span><span><i style="background:#9a86c9"></i>120일 평균</span></div>
         </div>
         <section class="c-past">
+          <div id="seen" hidden><h2>내가 이 종목을 봤던 기록</h2><ol class="log num" id="seenList"></ol></div>
           <h2>과거 5년, 같은 신호 뒤에 어떻게 됐나</h2>
           <div class="tbl"><table><thead><tr><th>신호</th><th>1달 뒤 오름</th><th>3달 뒤 오름</th></tr></thead><tbody class="num" id="past"></tbody></table></div>
           <p class="read" id="read"></p>
@@ -157,17 +176,27 @@ section.block{margin-top:34px}
     </section>
     <p class="note">정해진 규칙으로 계산한 참고 자료이고, 사거나 팔라는 추천이 아니에요. 차트에는 실적, 뉴스, 공시가 들어 있지 않아요. 과거 성적에는 수수료와 세금이 빠져 있어요. 시세는 Yahoo Finance, 투자자별 매매는 네이버 증권에서 받아요.</p>
   </div>
+  <section class="block" id="log" hidden>
+    <div class="loghd"><h2>지난 분석</h2><button id="auth" hidden></button></div>
+    <p class="state" id="sync" role="status"></p>
+    <div id="logList"></div>
+    <button class="more" id="more" hidden>더 보기</button>
+  </section>
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
 <script src="chart-engine.js?v=2"></script>
+<script src="chart-store.js?v=1"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
 <script>
 (function(){
 const $=id=>document.getElementById(id);
 const PX=u=>'https://lotto-proxy.blackcore-ff6.workers.dev/?url='+encodeURIComponent(u);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const get=async u=>{const r=await fetch(PX(u),{signal:AbortSignal.timeout(12000)});if(!r.ok)throw new Error('HTTP '+r.status);return r.json()};
-let kr=true,chart=null,series=null,bars=[],job=0;
+let view=null,kr=true,chart=null,series=null,bars=[],job=0;
 const won=p=>kr?Math.round(p).toLocaleString('ko-KR')+'원':'$'+p.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 const pct=(x,d=1)=>(x>0?'+':'')+(x*100).toFixed(d)+'%';
 const md=d=>Number(d.slice(5,7))+'월 '+Number(d.slice(8))+'일';
@@ -206,6 +235,68 @@ $('q').addEventListener('keydown',async e=>{
 $('drop').onclick=e=>{const b=e.target.closest('button');if(b)pick(+b.dataset.i)};
 document.addEventListener('click',e=>{if(!e.target.closest('.field'))drop('')});
 function pick(i){const x=found[i];drop('');$('q').value='';$('q').blur();found=[];seq++;open(x.sym,x.name)}
+
+/* ── 지난 분석 ── */
+const PN={dbOk:'쌍바닥 확정',dbCand:'바닥 다지기 후보',dtOk:'쌍봉 확정',dtCand:'고점에서 막힘',break:'거래량 실린 돌파',fall:'최근 저점 이탈',up:'상승 추세',upHot:'상승 추세, 단기 과열',upRest:'상승 중 쉬어 가기',shake:'상승 추세 흔들림',revive:'하락에서 회복 시도',dn:'하락 추세',dnCold:'하락 추세, 단기 침체',dnBounce:'하락 중 반등',acc:'옆걸음, 매집 추정',dis:'옆걸음, 물량 넘기기 추정',flat:'방향 없음'};
+const store=ChartStore.create(window.localStorage);
+let shown=30,user=null;
+const dayName=d=>{const y=new Date().getFullYear(),t=new Date(d+'T00:00:00');return(+d.slice(0,4)!==y?d.slice(0,4)+'년 ':'')+md(d)+' ('+'일월화수목금토'[t.getDay()]+')'};
+const money=(p,s)=>/\.K[SQ]$/.test(s)?Math.round(p).toLocaleString('ko-KR')+'원':'$'+p.toFixed(2);
+const prevMonth=m=>{const y=+m.slice(0,4),k=+m.slice(5);return k===1?(y-1)+'-12':y+'-'+String(k-1).padStart(2,'0')};
+function logs(){
+  const all=store.all();$('log').hidden=!all.length&&!user;
+  let last='';
+  $('logList').innerHTML=all.slice(0,shown).map((x,i)=>{
+    const h=x.d!==last?`<h3>${dayName(last=x.d)}</h3>`:'';
+    return h+`<div class="item num"><button class="go" data-i="${i}"><b>${esc(x.n)}</b><span class="ph">${PN[x.h]||''}</span><span class="pr">${money(x.p,x.s)}</span></button><button class="rm" data-i="${i}" aria-label="${esc(x.n)} ${md(x.d)} 기록 지우기">지우기</button></div>`}).join('')||'<p class="state">아직 기록이 없어요. 종목을 열면 자동으로 남아요.</p>';
+  const older=user&&nextMonth();
+  $('more').hidden=all.length<=shown&&!older;
+}
+// 로그인 상태에서 아직 안 받은 가장 가까운 달 (최대 2년)
+function nextMonth(){let m=new Date().toISOString().slice(0,7);for(let i=0;i<24;i++,m=prevMonth(m))if(!store.isLoaded(m))return m;return null}
+$('more').onclick=async()=>{
+  if(store.all().length<=shown&&user){const m=nextMonth();if(m){$('more').disabled=true;try{await store.pull(m)}catch(e){sync('지난달 기록을 받지 못했어요. 다시 눌러 주세요.')}$('more').disabled=false}}
+  shown+=30;logs()};
+$('logList').onclick=async e=>{
+  const b=e.target.closest('button');if(!b)return;const x=store.all()[+b.dataset.i];
+  if(b.className==='go'){window.scrollTo({top:0});open(x.s,x.n);return}
+  if(b.textContent==='지우기'){b.textContent='지울까요?';setTimeout(()=>{if(b.isConnected)b.textContent='지우기'},3000);return}
+  try{await store.remove(x);logs()}catch(err){sync(err.message==='login'?'로그인해서 저장한 기록이에요. 로그인한 뒤에 지워 주세요.':'기록을 지우지 못했어요. 잠시 뒤에 다시 해 주세요.')}};
+function sync(t){$('sync').textContent=t}
+const LOCAL='이 기기에만 저장돼 있어요. 로그인하면 다른 기기에서도 볼 수 있어요.';
+function why(e){console.warn(e);return e&&e.code==='permission-denied'?'계정 저장이 아직 열려 있지 않아요. 기록은 이 기기에 남아 있어요.':'계정에 저장하지 못했어요. 기록은 이 기기에 남아 있고, 다음에 다시 올려요.'}
+function save(sym,name,a,w,tally,live){
+  const r=a.now;
+  store.add({d:bars[r.t].d,s:sym,n:name,p:a.s.c[r.t],h:r.phase,c:tally,w:[w.dn?w.dn[0]:null,w.up?w.up[0]:null],l:live?1:0,t:Date.now()})
+    .then(ok=>{if(!ok)sync('이 기기의 저장 공간이 부족해서 기록하지 못했어요.');else if(user)sync('내 계정에 저장했어요.')},e=>sync(why(e))).then(logs);
+  logs();
+}
+// 그날 봤던 해석이 그 뒤 어떻게 됐는지. 가격은 지금 일봉에서 다시 찾아 액면분할에도 맞춘다
+function seen(sym,a){
+  const c=a.s.c,T=c.length-1,list=store.of(sym).filter(x=>x.d<bars[T].d).slice(0,8);
+  $('seen').hidden=!list.length;
+  $('seenList').innerHTML=list.map(x=>{
+    const i=bars.findIndex(b=>b.d===x.d);if(i<0)return`<li><b>${dayName(x.d)} ${PN[x.h]||''}</b></li>`;
+    const k=Math.abs(c[i]/x.p-1)>.25?c[i]/x.p:1,g=c[T]/c[i]-1,[lo,hi]=x.w.map(v=>v==null?null:v*k);
+    let hit=-1;for(let j=i+1;j<=T;j++)if((lo!=null&&c[j]<lo)||(hi!=null&&c[j]>hi)){hit=j;break}
+    const both=lo!=null&&hi!=null;
+    return`<li><b>${dayName(x.d)} ${PN[x.h]||''}</b><p>그 뒤 ${T-i}거래일 동안 <span class="${g>=0?'up':'dn'}">${pct(g)}</span>. ${hit<0?(both?'정해 둔 범위 안에 있어요.':'틀림 기준에는 아직 닿지 않았어요.'):`${md(bars[hit].d)}에 ${both?(c[hit]>hi?'위로 방향이 잡혔어요.':'아래로 방향이 잡혔어요.'):'틀림 기준을 넘어서 그 해석은 틀렸어요.'}`}</p></li>`}).join('');
+}
+(function account(){
+  if(!window.firebase){sync('이 기기에만 저장돼 있어요.');return}
+  firebase.initializeApp({apiKey:'AIzaSyCIQKMbhnQY2sIdDthFrm-dznnVMs5pb30',authDomain:'my-bp-tracker-3d595.firebaseapp.com',projectId:'my-bp-tracker-3d595',storageBucket:'my-bp-tracker-3d595.firebasestorage.app',messagingSenderId:'1016360206319',appId:'1:1016360206319:web:5f5df2e2c45b30694a401a'});
+  const auth=firebase.auth(),b=$('auth');
+  b.onclick=()=>{if(user)auth.signOut();else auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e=>{if(!/popup-closed|cancelled/.test(e.code))sync('로그인하지 못했어요. 팝업이 막혀 있는지 확인해 주세요.')})};
+  auth.onAuthStateChanged(async u=>{
+    user=u;b.hidden=false;b.textContent=u?'로그아웃':'로그인';
+    if(!u){store.logout();sync(LOCAL);logs();return}
+    sync('계정의 기록을 맞추고 있어요.');logs();
+    const m=new Date().toISOString().slice(0,7);
+    try{await store.login(u.uid,firebase.firestore().collection('users').doc(u.uid).collection('chartread'),()=>firebase.firestore.FieldValue.delete(),[m,prevMonth(m)]);if(user===u)sync('내 계정에 저장돼 있어요. 로그인한 기기에서 함께 볼 수 있어요.')}
+    catch(e){if(user===u)sync(why(e))}
+    logs();if(!$('out').hidden&&view)seen(view.sym,view.a);
+  });
+})();
 
 /* ── 불러오기 ── */
 function say(html){$('msg').innerHTML=html;$('msg').hidden=false;$('out').hidden=true}
@@ -254,7 +345,6 @@ const HEAD={
  acc:['옆으로 가면서 사 모으는 쪽이 더 바빠 보여요','주가는 제자리인데 오른 날에 거래가 몰렸어요. 누가 샀는지는 차트로 알 수 없어서 추정이에요.'],
  dis:['옆으로 가면서 파는 쪽이 더 바빠 보여요','높은 자리에서 주가는 제자리인데 내린 날에 거래가 몰렸어요. 누가 팔았는지는 차트로 알 수 없어서 추정이에요.'],
  flat:['방향을 정하지 못하고 있어요','평균선이 엇갈려 있어 위아래 어느 쪽으로도 뚜렷하지 않아요.']};
-const PN={dbOk:'쌍바닥 확정',dbCand:'바닥 다지기 후보',dtOk:'쌍봉 확정',dtCand:'고점에서 막힘',break:'거래량 실린 돌파',fall:'최근 저점 이탈',up:'상승 추세',upHot:'상승 추세, 단기 과열',upRest:'상승 중 쉬어 가기',shake:'상승 추세 흔들림',revive:'하락에서 회복 시도',dn:'하락 추세',dnCold:'하락 추세, 단기 침체',dnBounce:'하락 중 반등',acc:'옆걸음, 매집 추정',dis:'옆걸음, 물량 넘기기 추정',flat:'방향 없음'};
 function changes(a){
   const R=a.runs,c=a.s.c,z=R[0],n=z.to-z.from+1,old=R[1],year=bars[z.to].d.slice(0,4);
   const day=d=>(d.slice(0,4)!==year?d.slice(2,4)+'년 ':'')+md(d);
@@ -376,10 +466,10 @@ function render(sym,name,a,flow,live){
   $('tally').textContent=`근거 ${o.length}개 중 오름 쪽 ${u}개, 내림 쪽 ${d}개, 중립 ${z}개`;
   $('why').innerHTML=o.map(x=>`<li><div class="t">${esc(x.title)}<span class="${x.dir>0?'up':x.dir<0?'dn':''}">${x.dir>0?'오름 쪽':x.dir<0?'내림 쪽':'중립'}</span></div><p>${esc(x.text)}</p></li>`).join('');
   $('none').textContent=no.length?'지금은 안 보이는 신호: '+no.join(', '):'';$('none').hidden=!no.length;
-  const w=wrong(a);$('wrong').innerHTML=w.html;past(a);changes(a);draw(a,w);
+  const w=wrong(a);$('wrong').innerHTML=w.html;past(a);changes(a);draw(a,w);view={sym,a};seen(sym,a);save(sym,name,a,w,[u,d,z],live);
   document.title=name+' 판세';
 }
-quick();
+quick();logs();
 const u=new URLSearchParams(location.search);
 if(/^[A-Z0-9.\-]{1,12}$/i.test(u.get('s')||''))open(u.get('s').toUpperCase(),u.get('n')||'');
 })();
