@@ -215,6 +215,17 @@
     return out;
   }
 
+  // 1~2일 만에 되돌아간 흔들림은 앞 구간에 합친다. 지금 구간(0번)은 짧아도 남긴다
+  function settle(runs) {
+    var out = [];
+    for (var i = runs.length - 1; i >= 0; i--) {
+      var r = runs[i], z = out[0];
+      if (z && (z.phase === r.phase || (i > 0 && r.to - r.from < 2))) z.to = r.to;
+      else out.unshift({ phase: r.phase, from: r.from, to: r.to });
+    }
+    return out;
+  }
+
   function analyze(bars) {
     if (bars.length < MIN_BARS) return { short: true, n: bars.length };
     var s = prepare(bars), T = bars.length - 1, states = [];
@@ -226,7 +237,13 @@
       test[k] = { m1: stat(s, ix, 20), m3: stat(s, ix, 60) };
     });
     var ph = starts(states, function (r) { return r.phase === now.phase; });
-    return { s: s, now: now, lv: levels(s, T), test: test, phase: { m1: stat(s, ph, 20), m3: stat(s, ph, 60) },
+    // 판세가 이어진 구간들 (최근 것이 앞). from·to는 봉 번호
+    var runs = [];
+    states.forEach(function (r) {
+      var z = runs[0];
+      if (z && z.phase === r.phase) z.to = r.t; else runs.unshift({ phase: r.phase, from: r.t, to: r.t });
+    });
+    return { s: s, now: now, runs: settle(runs), lv: levels(s, T), test: test, phase: { m1: stat(s, ph, 20), m3: stat(s, ph, 60) },
              base: { m1: stat(s, all, 20), m3: stat(s, all, 60) }, sig: SIG };
   }
 
